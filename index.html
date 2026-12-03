@@ -3554,7 +3554,7 @@ const Meter = {
   set auto(v) { try { localStorage.setItem('glm_meter_auto', v ? '1' : '0'); } catch (e) { } },
   why() { // 為什麼這個瀏覽器不能用藍牙
     const ua = navigator.userAgent || '', ios = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-    if (ios) return 'iPad／iPhone 的 Safari 不支援網頁藍牙。請用 App Store 免費的「Bluefy – Web BLE Browser」開啟離線版 HTML（或本專案的 iPad App）。';
+    if (ios) return 'iPad／iPhone 的 Safari（含加入主畫面的 App）不支援網頁藍牙。要用藍牙：到 App Store 裝免費的「Bluefy – Web BLE Browser」，在 Bluefy 打開 ' + (location.protocol === 'https:' && !/claude/.test(location.host) ? location.origin + location.pathname : 'https://searchlifeidea-beep.github.io/glm-planner/') + '，登入同一個同步帳號，專案會自動出現。';
     if (window.NativeBridge) return '這個 Android App 版本太舊（沒有內建連線），請回 App 首頁按「搜尋並連線」，或重新編譯 v0.17 的 APK。';
     if (window.top !== window) return '線上預覽視窗不允許藍牙。請下載離線版 HTML，用 Chrome 或 Edge 開啟（Windows／Android／Mac 都可以）。';
     if (!window.isSecureContext) return '需要安全環境：請直接開啟離線版 HTML 檔，或用 https／localhost。';
@@ -3571,7 +3571,7 @@ const Meter = {
     if (!this.ok()) { this.set('off', this.why()); toast(this.why(), true); return; }
     this.manualOff = false;
     try { this.set('scan', '請在跳出的視窗選擇測距儀…');
-      const dev = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [GLMP.SERVICE] } : { filters: [{ services: [GLMP.SERVICE] }], optionalServices: [GLMP.SERVICE] });
+      const dev = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [GLMP.SERVICE] } : { filters: [{ services: [GLMP.SERVICE] }, { namePrefix: 'GLM' }, { namePrefix: 'Bosch' }, { namePrefix: 'BOSCH' }], optionalServices: [GLMP.SERVICE] });
       if (this.dev !== dev) { this.dev = dev; dev.addEventListener('gattserverdisconnected', () => this.onDisc()); }
       await this.open();
     } catch (e) {

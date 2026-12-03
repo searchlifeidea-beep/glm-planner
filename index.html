@@ -2,7 +2,7 @@
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14354b">
-<title>GLM CAD Bridge 0.17｜室內丈量</title>
+<title>GLM CAD Bridge 0.18｜室內丈量</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#12324a">
 <link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GLM 丈量"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -142,7 +142,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}td button{min-height:34px;pa
 </style></head>
 <body>
 <header class="top">
- <div class="brand">GLM 0.17<span>室內丈量</span></div>
+ <div class="brand">GLM 0.18<span>室內丈量</span></div>
  <button id="projBtn" title="我的專案（一個處室一個專案）">📁</button><input id="project" maxlength="100" aria-label="專案名稱">
  <select id="floorSel" aria-label="顯示樓層" hidden></select>
  <button id="undoBtn" title="復原 Ctrl+Z">↶ 復原</button><button id="redoBtn" title="重做 Ctrl+Y">↷ 重做</button>
@@ -280,7 +280,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}td button{min-height:34px;pa
 <script>/* GLM CAD Bridge v0.4 — 核心幾何、資料模型、驗證／遷移、DXF。純函式，可在 Node 測試。 */
 (function (g) {
 'use strict';
-const VERSION = '0.17.0', SCHEMA = 2, MAX = 1000000, EPS = 1e-6;
+const VERSION = '0.18.0', SCHEMA = 2, MAX = 1000000, EPS = 1e-6;
 const UNIT = { mm: 1, cm: 10, m: 1000 };
 const SOURCES = ['manual', 'assumed', 'computed', 'BLE'];
 
@@ -2551,8 +2551,7 @@ const Sk = {
       if (o) { const mem = o.lg ? this.members(o.lg).filter(m => m.o !== o && !this.locked(m.o)).map(m => ({ o: m.o, x: m.o.x, y: m.o.y })) : []; // 群組：整組一起移動
         this.drag = { k: t.dataset.hit, id: o.id, p, x: o.x, y: o.y, mem, prev: JSON.stringify(P), moved: false, locked: this.locked(o) }; return; } }
     if (this.mode === 'sel' && !t) { // 空白處拖曳：滑鼠／觸控筆＝框選（左→右 完全在內；右→左 碰到即選）；手指＝平移（開「多選」時手指也框選）
-      if (e.pointerType !== 'touch' || this.multi) { this.drag = { k: 'box', p, cur: p, moved: false, add: e.shiftKey || e.ctrlKey || e.metaKey }; return; }
-      this.drag = { k: 'pan', p, z: this.zoomState(), moved: false }; return; }
+      this.drag = { k: 'box', p, cur: p, moved: false, add: e.shiftKey || e.ctrlKey || e.metaKey || (e.pointerType === 'touch' && this.multi) }; return; } /* 手機也一樣：單指空白處拖曳＝框選；兩指＝平移縮放 */
     this.pts = [p]; this.downT = t ? { hit: t.dataset.hit, id: t.dataset.id, i: +t.dataset.i } : null;
   },
   zoomState() { const v = this.view; return { s: v.s, cx: (v.W / 2 - v.ox) / v.s, cy: (v.oy - v.H / 2) / v.s }; },
@@ -2622,15 +2621,29 @@ const Sk = {
   },
   ABS: [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330], TURN: [0, 30, 45, 60, 90, 120, 135, 150, 180],
   penEnd() { const P0 = this.pen; let x = P0.start.x, y = P0.start.y; for (const g of P0.segs) { x += g.L * Math.cos(g.a * Math.PI / 180); y += g.L * Math.sin(g.a * Math.PI / 180); } return { x, y }; },
+  /* v0.18 草圖判讀：先猜「一般人想畫的」角度——水平／垂直最優先（±25°），其次 45°（±11°），30／60° 系列要畫得很準（±5°）才採用 */
+  prefAbs(th, strict) { const a = ((th % 360) + 360) % 360, k = strict ? 0.65 : 1;
+    for (const [set, tol] of [[[0, 90, 180, 270], 25], [[45, 135, 225, 315], 11], [[30, 60, 120, 150, 210, 240, 300, 330], 5]]) { const n = this.nearAng(a, set); if (n.d <= tol * k) return { a: n.a % 360, d: n.d, ok: true }; }
+    const n = this.nearAng(a, this.ABS); return { a: n.a % 360, d: n.d, ok: false }; },
+  prefTurn(t) { const a = Math.abs(t);
+    for (const [set, tol] of [[[0, 90, 180], 25], [[45, 135], 11], [[30, 60, 120, 150], 5]]) { const n = this.nearAng(a, set); if (n.d <= tol) return n.a; }
+    return this.nearAng(a, this.TURN).a; },
+  /* 一筆手繪 → 幾段直線：容許手抖（偏離 ≤ 筆畫範圍 6.5%，6–22px），小於 22° 的彎當成手抖拉直，太短的抖動段併掉 */
+  strokeSegs(pts) { const n = pts.length; if (n < 2) return pts; let len = 0; for (let i = 1; i < n; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    const xs = pts.map(q => q.x), ys = pts.map(q => q.y), diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); let V = this.simplify(pts, false, Math.min(22, Math.max(6, diag * 0.065))); const ang = (a, b) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI, turnAt = i => Math.abs(((ang(V[i], V[i + 1]) - ang(V[i - 1], V[i]) + 540) % 360) - 180);
+    for (let changed = true; changed && V.length > 2;) { changed = false;
+      const L = i => Math.hypot(V[i + 1].x - V[i].x, V[i + 1].y - V[i].y), longest = Math.max(...V.slice(0, -1).map((_, i) => L(i)));
+      for (let i = 1; i < V.length - 1; i++) { const short = Math.min(L(i - 1), L(i)) < Math.max(14, longest * 0.12) && turnAt(i) < 60; if (turnAt(i) < 22 || short) { V.splice(i, 1); changed = true; break; } } }
+    return V; },
   nearAng(a, set) { let best = set[0], bd = 999; for (const v of set) { const d = Math.abs(((a - v + 540) % 360) - 180); if (d < bd) { bd = d; best = v; } } return { a: best, d: bd }; },
   penAdd(vx, vy) { const P0 = this.pen, L = Math.hypot(vx, vy); if (L < 1) return; const th = Math.atan2(vy, vx) * 180 / Math.PI, prev = P0.segs[P0.segs.length - 1];
-    if (!prev) { P0.segs.push({ a: this.nearAng(th, this.ABS).a % 360, L }); return; }
-    const turn = ((th - prev.a + 540) % 360) - 180, m = this.nearAng(Math.abs(turn), this.TURN).a; // 轉角吸附 30／45／60／90／120／135／150／180°
+    if (!prev) { P0.segs.push({ a: this.prefAbs(th).a, L }); return; }
+    const turn = ((th - prev.a + 540) % 360) - 180, m = this.prefTurn(turn); // 轉角吸附 30／45／60／90／120／135／150／180°
     if (m === 0) { prev.L += L; return; } if (m === 180) { prev.L = Math.max(1, prev.L - L); return; }
     P0.segs.push({ a: ((prev.a + Math.sign(turn) * m) % 360 + 360) % 360, L, turn: Math.sign(turn) * m }); },
   penStart(sp) { const q = this.dimSnap(sp); this.pen = { start: { x: q.p.x, y: q.p.y }, segs: [] }; },
   penStroke(pts) { if (!this.view) this.fitView(); const fresh = !this.pen || !this.pen.segs.length && !this.pen.tapStart;
-    if (fresh) this.penStart(pts[0]); const W = this.simplify(pts, false).map(q => this.toW(q.x, q.y));
+    if (fresh) this.penStart(pts[0]); const W = this.strokeSegs(pts).map(q => this.toW(q.x, q.y));
     for (let i = 1; i < W.length; i++) this.penAdd(W[i].x - W[i - 1].x, W[i].y - W[i - 1].y); this.pen.tapStart = false; this.pad.touched = false; this.padDefault(); this.render(); },
   penTap(p) { if (!this.view) this.fitView(); if (!this.pen) { this.penStart(p); this.pen.tapStart = true; this.render(); return; }
     const s0 = this.toS(this.pen.start); if (this.pen.segs.length >= 2 && Math.hypot(p.x - s0.x, p.y - s0.y) < 22) return this.penCommit(true);
@@ -2682,7 +2695,7 @@ const Sk = {
     if (kind !== 'iw' && !closed) { if (P0.segs.length < 2) { toast(kind === 'wall' ? '外牆至少要畫 2 段（會自動閉合）' : '物件至少要畫 2 段', true); return; } closed = true; }
     const allEx = P0.segs.every(g => g.ex), edges = P0.segs.map(g => ({ id: C.uid(kind === 'wall' ? 'w' : 'e'), len: g.L, angle: g.a, sk: g.ex ? { s: g.L, m: Math.round(g.L) } : { s: g.L } })); // 輸入過長度的段＝實測值
     if (closed) { const e = this.penEnd(), cx = P0.start.x - e.x, cy = P0.start.y - e.y, L = Math.hypot(cx, cy), tolA = allEx ? 0.5 : 8;
-      if (allEx ? L > 1 : !this.penClosed() && L > Math.max(1, 0.02 * edges.reduce((a, g) => a + g.len, 0))) { /* 已畫回起點附近＝直接閉合，不多一段小斜邊 */ const th = Math.atan2(cy, cx) * 180 / Math.PI, n = this.nearAng(th, this.ABS), ed = { id: C.uid(kind === 'wall' ? 'w' : 'e'), len: L, angle: n.d <= tolA ? n.a : ((th % 360) + 360) % 360, sk: { s: L } }; if (n.d > tolA) { ed.sk.f = 1; ed.sk.a = ed.angle; } edges.push(ed); }
+      if (allEx ? L > 1 : !this.penClosed() && L > Math.max(1, 0.02 * edges.reduce((a, g) => a + g.len, 0))) { /* 已畫回起點附近＝直接閉合，不多一段小斜邊 */ const th = Math.atan2(cy, cx) * 180 / Math.PI, n = allEx ? this.nearAng(th, this.ABS) : this.prefAbs(th, true), snap = allEx ? n.d <= tolA : n.ok, ed = { id: C.uid(kind === 'wall' ? 'w' : 'e'), len: L, angle: snap ? n.a : ((th % 360) + 360) % 360, sk: { s: L } }; if (!snap) { ed.sk.f = 1; ed.sk.a = ed.angle; } edges.push(ed); }
       if (edges.length < 3) { toast('封閉圖形至少 3 邊', true); return; } }
     const v0 = P0.start; let id = null;
     const ok = act(() => { const rr = room();
@@ -3060,7 +3073,7 @@ const Sk = {
     const penOn = !!this.pen && (this.pen.segs.length > 0 || (this.mode === 'obj' && this.pen.tapStart)); $('skDone').hidden = !penOn; $('skPenUndo').hidden = !penOn; $('skPenCancel').hidden = !this.pen;
     $('skDone').textContent = this.pen && !this.pen.segs.length ? '✓ 完成（方柱）' : '✓ 完成'; this.padUpdate(famT);
     $('skHint').hidden = this.mode === 'sel' && v.W < 600;
-    $('skHint').textContent = this.mode === 'pen' ? (r.walls.length ? '手繪：一筆一段接著畫，按 ✓ 完成；封閉＝物件（畫圓＝圓柱）、不封閉＝內牆' : '手繪：一筆一段（抬手＝畫好），下一筆從末端接續；轉角吸附 30／45／60／90／120／135／150°；按 ✓ 完成（Enter）') : this.mode === 'dim' ? (this.dimA ? '再點第二點（會吸附牆角、物件角）' : '尺寸線：點第一點（吸附牆角可連動）') : this.mode === 'text' ? '點圖面放文字' : this.mode === 'obj' && this.libPick ? '點圖面放「' + ((libItem(this.libPick) || {}).name || '') + '」' : this.mode === 'door' ? '點外牆線放「' + ({ ...C.DOOR_STYLES, ...C.WINDOW_STYLES })[this.doorT] + '」' : this.mode === 'draw' ? '畫外牆內緣（量淨尺寸）：一筆畫完或逐角點擊；接近水平／垂直自動拉直' : this.mode === 'obj' ? (this.objN === 'circle' ? '圓柱：畫一個圈，或點一下放 Ø' + this.last.round : '畫物件：' + (this.objN === 'auto' ? '自動判斷邊數' : this.objN + ' 邊形') + '；只點一下＝方柱') : this.mode === 'iw' ? '畫內牆中心線（可轉折）；端點靠近牆會自動貼齊' : '點邊輸入長度／距離；拖曳物件或內牆移動；兩指或滾輪縮放';
+    $('skHint').textContent = this.mode === 'pen' ? (r.walls.length ? '手繪：一筆一段接著畫，按 ✓ 完成；封閉＝物件（畫圓＝圓柱）、不封閉＝內牆' : '手繪：隨手畫就好，歪一點會自動拉直、轉角自動判斷成 90°（或 45°）；抬手＝這段畫好，下一筆從末端接續；按 ✓ 完成（Enter）') : this.mode === 'dim' ? (this.dimA ? '再點第二點（會吸附牆角、物件角）' : '尺寸線：點第一點（吸附牆角可連動）') : this.mode === 'text' ? '點圖面放文字' : this.mode === 'obj' && this.libPick ? '點圖面放「' + ((libItem(this.libPick) || {}).name || '') + '」' : this.mode === 'door' ? '點外牆線放「' + ({ ...C.DOOR_STYLES, ...C.WINDOW_STYLES })[this.doorT] + '」' : this.mode === 'draw' ? '畫外牆內緣（量淨尺寸）：一筆畫完或逐角點擊；接近水平／垂直自動拉直' : this.mode === 'obj' ? (this.objN === 'circle' ? '圓柱：畫一個圈，或點一下放 Ø' + this.last.round : '畫物件：' + (this.objN === 'auto' ? '自動判斷邊數' : this.objN + ' 邊形') + '；只點一下＝方柱') : this.mode === 'iw' ? '畫內牆中心線（可轉折）；端點靠近牆會自動貼齊' : '點邊輸入長度；拖曳物件移動；空白處拉框多選（左→右＝完全在框內、右→左＝碰到就選）；兩指或滾輪縮放平移';
   },
   drawDims(E, lab) { const r = room(); // 尺寸線（兩端貼牆角會連動）
     for (const d of P.dims.filter(x => (x.floor || '1F') === r.floor)) { if (d.hide && d.hide.dim) continue; const q = C.dimPoints(P, d); if (q.len < 1) continue;

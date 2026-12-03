@@ -1,0 +1,30 @@
+{
+ "name": "GLM 室內丈量平面圖",
+ "short_name": "GLM 丈量",
+ "lang": "zh-TW",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#12324a",
+ "theme_color": "#12324a",
+ "description": "公家機關辦公空間丈量、手繪草圖、精準平面圖與 AutoCAD 出圖；離線可用、各裝置同步",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
